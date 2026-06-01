@@ -52,3 +52,41 @@ Outputs are written to:
 - `age_based`: prefers idle servers; otherwise chooses the server with the youngest current job.
 - `hedged`: start with a `power_of_2` primary placement and launch a backup request after `--hedge-threshold` if the primary copy is still running.
 
+## Developer Notes
+
+Overview
+- `src/simulation.py`: core simulation primitives (`Request`, `Job`, `Server`), workload generation, and `simulate()`.
+- `src/strategies.py`: dispatch policies and the `STRATEGIES` mapping.
+- `src/reporting.py`: summary, plotting and report generation utilities.
+- `src/load_balancing_sim.py`: thin CLI that orchestrates experiments.
+
+Quick start
+1. Activate the virtualenv and install deps:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+```
+
+2. Run a small experiment:
+
+```bash
+python3 src/load_balancing_sim.py --requests 200 --output-dir results_test --hedge-threshold 0.5
+```
+
+How to add a strategy
+- Implement a function in `src/strategies.py` with signature `(request, servers, now, rng) -> server_id`.
+- Add the function to the `STRATEGIES` dict using a unique key.
+
+Hedging behavior
+- Backup copies are sampled independently (separate Pareto draws) to allow hedging to mitigate stragglers.
+- Control hedging via `--hedge-threshold`.
+
+Notes for developers
+- Keep changes modular: simulation core in `simulation.py`, policies in `strategies.py`, plotting/reporting in `reporting.py`.
+- To run the full evaluation, use `--requests 4000` and an output directory (this can take time).
+
+Contact
+- If you want changes to the module layout or additional developer docs, tell me what you prefer.
+

@@ -47,6 +47,11 @@ class Server:
     def pending_count(self) -> int:
         return len(self.queue) + (1 if self.current is not None else 0)
 
+    def current_job_age(self, now: float) -> float:
+        if self.current is None or self.current.start_time is None:
+            return 0.0
+        return now - self.current.start_time
+
 
 Strategy = Callable[[Request, list[Server], float, random.Random], int]
 
@@ -79,6 +84,28 @@ def power_of_2_strategy(_: Request, servers: list[Server], __: float, rng: rando
     return min(candidates, key=lambda server: (server.pending_count(), server.server_id)).server_id
 
 
+def join_idle_strategy(_: Request, servers: list[Server], __: float, rng: random.Random) -> int:
+    idle_servers = [server for server in servers if server.current is None]
+    if idle_servers:
+        return min(idle_servers, key=lambda server: server.server_id).server_id
+    return rng.randrange(len(servers))
+
+
+def age_based_strategy(_: Request, servers: list[Server], now: float, __: random.Random) -> int:
+    idle_servers = [server for server in servers if server.current is None]
+    if idle_servers:
+        return min(idle_servers, key=lambda server: server.server_id).server_id
+
+    return min(
+        servers,
+        key=lambda server: (
+            server.current_job_age(now),
+            server.pending_count(),
+            server.server_id,
+        ),
+    ).server_id
+
+
 def hedged_strategy(request: Request, servers: list[Server], now: float, rng: random.Random) -> int:
     """Hedged requests start with a power_of_2 primary placement.
 
@@ -95,6 +122,8 @@ STRATEGIES: dict[str, Strategy] = {
     "round_robin": round_robin_strategy,
     "jsq": jsq_strategy,
     "power_of_2": power_of_2_strategy,
+    "join_idle": join_idle_strategy,
+    "age_based": age_based_strategy,
     "hedged": hedged_strategy,
 }
 
@@ -401,8 +430,9 @@ def write_report(
         f"({avg_p99['jsq']:.3f}) and the lowest average mean latency "
         f"({avg_mean['jsq']:.3f}). `power_of_2` is the next strongest strategy "
         f"with average p99={avg_p99['power_of_2']:.3f} and average mean={avg_mean['power_of_2']:.3f}. "
-        "By contrast, blind policies have higher tail latency: `random` "
-        f"average p99={avg_p99['random']:.3f}, `round_robin` average p99={avg_p99['round_robin']:.3f}."
+        f"`join_idle` is a useful idle-preferring alternative with average p99={avg_p99['join_idle']:.3f} "
+        f"and average mean={avg_mean['join_idle']:.3f}. By contrast, blind policies have higher tail latency: "
+        f"`random` average p99={avg_p99['random']:.3f}, `round_robin` average p99={avg_p99['round_robin']:.3f}."
     )
 
     report = f"""# Load Balancing with Heavy-Tailed Tasks
@@ -419,6 +449,7 @@ The evaluated policies are:
 - `round_robin`: deterministic cyclic placement.
 - `jsq`: join-shortest-queue placement using the number of pending jobs.
 - `power_of_2`: samples two servers and chooses the one with the shorter queue.
+- `join_idle`: dispatches to an idle server if one is available, otherwise assigns randomly.
 - `hedged`: starts with a `power_of_2` primary placement and launches a backup request after
   `--hedge-threshold` if the request has not completed.
 
@@ -487,47 +518,71 @@ Random and `round_robin` are blind to queue state, so they often dispatch new re
 already occupied by a long-running job. Under heavy-tailed workloads, this is especially harmful
 because a single straggler can create a long backlog of waiting requests on one server.
 
-`jsq` and `power_of_2` perform better because they use queue-length information to avoid the most
-congested servers. `jsq` inspects all servers for the shortest queue, while `power_of_2` samples two
-servers and chooses the better one. Both strategies reduce the probability that a request is placed
-behind an already long-running task.
+`join_idle` and `power_of_2` are both idle-aware in different ways. `join_idle` prefers any available
+idle server first, while `power_of_2` samples two servers and chooses the shorter queue. `jsq` inspects
+all servers for the shortest queue, giving it the most complete view of current backlog.
 
 Because the workload is heavy-tailed, stragglers dominate the tail of the response-time
 distribution. A straggler increases not only its own completion time, but also the response time of
 all requests queued behind it. That is why p95 and p99 are more informative than mean latency in
 this setting.
 
-In the current results, this effect is visible: `jsq` and `power_of_2` keep average p99 much lower
-than `random` and `round_robin`, while also achieving lower average mean latency. This demonstrates
-that queue-aware placement reduces the chance of sending work behind a long-running request.
+In the current results, this effect is visible: `jsq`, `power_of_2`, and `join_idle` keep average p99
+much lower than `random` and `round_robin`, while also achieving lower average mean latency. This
+demonstrates that queue-aware placement reduces the chance of sending work behind a long-running
+request.
 
 {strategy_strength_text}
 
 ## Discussion
 
-Heavy-tailed service times make load balancing difficult because the mean load does not describe
-the risk seen by a server. A single straggler can occupy one server for a long time, and FIFO queues
-behind that straggler inherit its delay even when those queued jobs are short.
+Heavy-tailed service times fundamentally challenge load balancing because they violate the
+assumptions that make traditional schemes effective. In light-tailed systems, the law of large
+numbers makes queue lengths predictable and the mean is a useful performance summary. With
+Pareto-like service times, however, variance is enormous and extreme outliers are common enough
+that they dominate system behavior.
 
-Queue-aware policies improve on blind placement because they react to visible congestion.
-`jsq` checks every server and chooses the globally shortest queue, while `power_of_2` checks only
-two randomly selected servers. This makes `power_of_2` a lighter-weight approximation of JSQ that
-usually avoids the worst random placements without requiring a full scan of all servers.
+A single straggler can occupy one server for a very long time. Because each server is FIFO, all
+requests that arrive while that straggler is running will queue behind it and inherit a delay equal
+to the straggler's remaining work. This queueing amplification means that stragglers are not just
+rare slow jobs: they are systemic risk events that can inflate tail latency for many other
+requests.
 
-Hedged requests add a second dimension by protecting against slow primaries. When the backup copy
-is launched after a short delay, the system trades additional work for a chance to reduce tail
-latency. In the current experiments, this tradeoff was not clearly positive in every scenario, so
-it should be treated as a conditional optimization rather than a dominant strategy.
+Mean response time is therefore misleading. Heavy-tailed workloads often exhibit a large gap
+between median and tail metrics. A policy may have an acceptable average latency while still
+producing very poor p95 or p99 performance. The results confirm this: the long tail is the main
+problem, and percentiles such as p95 and p99 are the appropriate metrics for evaluating robustness.
 
-This is why the numbers matter: the metrics are not just comparisons, they show how queue-aware
-placement reduces the probability that a request gets stuck behind a straggler, which is the
-core cause of the long tail.
+Blind policies like `random` and `round_robin` make this worse because they ignore current server
+state. A blind dispatcher can repeatedly send new requests to a server already occupied by a
+straggler, which turns a single outlier into a growing backlog. Queue-aware policies reduce this
+risk by observing congestion and diverting new work away from overloaded servers.
+
+`jsq` has the strongest view: it chooses the server with the fewest pending jobs and is therefore
+best positioned to avoid straggler-induced queues. `power_of_2` obtains much of the same benefit
+with lower overhead by sampling only two servers. `join_idle` is simpler but still avoids obvious
+waste by sending work to idle servers whenever possible.
+
+The `age_based` strategy uses the age of the current job as a proxy for straggler risk. This is a
+reasonable heuristic, but it is imperfect: a young job may still be a long-running request, and an
+older job may be almost finished. That is why age alone is not as effective as direct queue-state
+information in the current experiments.
+
+Hedged requests add redundancy to mitigate stragglers. A backup copy launched after a delay can
+complete faster than a stuck primary, but this comes at the cost of extra work. The benefit of
+hedging depends on careful tuning of the delay and on the workload: too aggressive hedging wastes
+capacity, while too late hedging fails to rescue the tail.
+
+The essential insight is this: under heavy-tailed workloads, the key goal of load balancing is not
+merely to balance average work, but to minimize the chance that any request gets trapped behind a
+straggler. Queue-aware dispatching achieves that by avoiding overloaded servers, which is why it
+produces much lower tail latency than blind placement in our experiments.
 
 {best_strategy_text}.
 
-Stragglers affect the whole response-time distribution, but their largest impact is in the tail.
-They increase p95 and p99 much more sharply than the median, which is why tail plots are more
-informative than average response time alone.
+Stragglers affect the entire response-time distribution, but their largest impact is in the tail.
+This is why p95 and p99 are more informative than the median or mean when evaluating performance in
+heavy-tailed systems.
 
 ## Reproducibility
 

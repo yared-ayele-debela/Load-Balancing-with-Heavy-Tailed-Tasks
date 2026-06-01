@@ -48,5 +48,7 @@ Outputs are written to:
 - `round_robin`: cyclic assignment.
 - `jsq`: join shortest queue; choose the server with the fewest pending jobs.
 - `power_of_2`: sample two servers and choose the one with the shorter queue.
+- `join_idle`: dispatch to an idle server if one exists, otherwise assign randomly.
+- `age_based`: prefers idle servers; otherwise chooses the server with the youngest current job.
 - `hedged`: start with a `power_of_2` primary placement and launch a backup request after `--hedge-threshold` if the primary copy is still running.
 

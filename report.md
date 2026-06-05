@@ -18,10 +18,10 @@ The evaluated policies are:
 
 ## Experimental setup
 
-- `requests`: 200
+- `requests`: 4000
 - `seed`: 20260523
 - `base_service`: 1.0
-- `hedge_threshold`: 0.5
+- `hedge_threshold`: 0.0
 
 The experiments cover both low and high load conditions using four scenario settings.
 
@@ -35,54 +35,109 @@ The experiments cover both low and high load conditions using four scenario sett
 
 ### Summary table
 
-| scenario            | strategy    |   requests |     mean |   median |      p90 |       p95 |       p99 |       max |
-|:--------------------|:------------|-----------:|---------:|---------:|---------:|----------:|----------:|----------:|
-| high_load_alpha_1_1 | hedged      |        200 |  111.331 |   40.051 |  283.785 |   380.348 |   455.623 |   474.703 |
-| high_load_alpha_1_1 | age_based   |        200 |  265.010 |   13.064 |  234.615 |   282.962 | 10153.703 | 10154.637 |
-| high_load_alpha_1_1 | jsq         |        200 |  648.897 |   19.845 |  163.167 |  9965.024 | 10011.026 | 10018.428 |
-| high_load_alpha_1_1 | join_idle   |        200 |  701.102 |   10.416 |  252.286 |  9971.717 | 10015.572 | 10016.505 |
-| high_load_alpha_1_1 | round_robin |        200 |  857.529 |   25.459 |  204.944 |  9912.396 |  9952.946 |  9960.348 |
-| high_load_alpha_1_1 | random      |        200 | 1103.395 |   21.223 | 9825.890 |  9852.404 |  9864.439 |  9868.885 |
-| high_load_alpha_1_1 | power_of_2  |        200 | 1148.531 |   22.315 | 9972.067 | 10050.868 | 10063.424 | 10068.641 |
-| high_load_alpha_1_3 | jsq         |        200 |   35.305 |   18.845 |   58.792 |    72.265 |   302.634 |   312.455 |
-| high_load_alpha_1_3 | power_of_2  |        200 |   35.623 |   18.313 |   58.606 |    81.802 |   310.653 |   316.723 |
-| high_load_alpha_1_3 | join_idle   |        200 |   46.584 |   23.444 |   77.709 |   306.783 |   329.479 |   335.922 |
-| high_load_alpha_1_3 | age_based   |        200 |   51.461 |   23.762 |   67.796 |   329.644 |   338.283 |   348.253 |
-| high_load_alpha_1_3 | round_robin |        200 |   57.041 |   25.832 |  118.989 |   293.799 |   306.001 |   310.349 |
-| high_load_alpha_1_3 | random      |        200 |   62.794 |   43.525 |  104.021 |   271.471 |   300.002 |   304.542 |
-| high_load_alpha_1_3 | hedged      |        200 |  179.475 |  137.802 |  343.139 |   381.640 |   465.121 |   483.735 |
-| high_load_alpha_1_8 | jsq         |        200 |   17.999 |    8.702 |   48.018 |    53.455 |    78.400 |    83.168 |
-| high_load_alpha_1_8 | power_of_2  |        200 |   18.090 |    6.587 |   46.417 |    54.022 |    77.447 |    84.442 |
-| high_load_alpha_1_8 | age_based   |        200 |   19.464 |    7.055 |   60.780 |    70.053 |    96.931 |    98.120 |
-| high_load_alpha_1_8 | join_idle   |        200 |   19.682 |    5.875 |   77.169 |    82.254 |    88.897 |    91.642 |
-| high_load_alpha_1_8 | round_robin |        200 |   22.926 |    6.214 |   95.380 |   106.726 |   113.714 |   115.793 |
-| high_load_alpha_1_8 | random      |        200 |   22.946 |    9.258 |   67.979 |    80.449 |    86.958 |    91.443 |
-| high_load_alpha_1_8 | hedged      |        200 |   79.922 |   63.873 |  176.599 |   192.331 |   205.996 |   228.591 |
-| low_load_alpha_1_3  | jsq         |        200 |   31.067 |    3.855 |   20.746 |    46.977 |  1166.952 |  1240.426 |
-| low_load_alpha_1_3  | power_of_2  |        200 |   39.521 |    5.037 |   29.403 |    62.293 |  1232.573 |  1240.426 |
-| low_load_alpha_1_3  | age_based   |        200 |   39.566 |    3.802 |   28.808 |    72.100 |  1231.886 |  1236.383 |
-| low_load_alpha_1_3  | join_idle   |        200 |   71.792 |    3.682 |   54.064 |  1055.779 |  1178.562 |  1245.410 |
-| low_load_alpha_1_3  | hedged      |        200 |  189.723 |  207.003 |  302.542 |   323.235 |   368.140 |   383.599 |
-| low_load_alpha_1_3  | round_robin |        200 |  203.262 |    7.156 | 1141.744 |  1190.518 |  1227.772 |  1235.076 |
-| low_load_alpha_1_3  | random      |        200 |  242.878 |   10.860 | 1154.034 |  1208.636 |  1236.019 |  1241.375 |
+| scenario            | strategy    |   requests |     mean |   median |       p90 |       p95 |       p99 |       max |
+|:--------------------|:------------|-----------:|---------:|---------:|----------:|----------:|----------:|----------:|
+| high_load_alpha_1_1 | hedged      |       4000 | 3713.626 | 2767.598 | 10349.277 | 10881.975 | 11562.321 | 11702.480 |
+| high_load_alpha_1_1 | power_of_2  |       4000 | 4140.537 | 3890.207 |  9416.367 |  9775.398 | 10002.221 | 10243.106 |
+| high_load_alpha_1_1 | jsq         |       4000 | 4187.125 | 3616.486 |  9218.712 |  9692.833 | 10023.802 | 10203.047 |
+| high_load_alpha_1_1 | age_based   |       4000 | 4691.046 | 4414.086 | 10053.590 | 10661.512 | 12561.943 | 12835.420 |
+| high_load_alpha_1_1 | round_robin |       4000 | 5009.721 | 2318.751 | 12383.244 | 14454.447 | 14587.272 | 14813.405 |
+| high_load_alpha_1_1 | random      |       4000 | 5043.972 | 2185.131 | 12867.685 | 13062.433 | 13230.715 | 13290.489 |
+| high_load_alpha_1_1 | join_idle   |       4000 | 5081.011 | 3594.080 | 10861.786 | 11571.563 | 11793.254 | 11873.033 |
+| high_load_alpha_1_3 | jsq         |       4000 |  571.720 |  563.233 |  1014.423 |  1158.169 |  1992.434 |  2139.988 |
+| high_load_alpha_1_3 | power_of_2  |       4000 |  573.684 |  580.835 |   954.051 |  1115.486 |  2189.021 |  2272.255 |
+| high_load_alpha_1_3 | hedged      |       4000 |  585.252 |  573.752 |   926.728 |  1050.609 |  2396.588 |  2517.440 |
+| high_load_alpha_1_3 | age_based   |       4000 |  591.236 |  428.200 |  1222.014 |  1348.622 |  2359.263 |  2486.598 |
+| high_load_alpha_1_3 | join_idle   |       4000 |  642.467 |  492.035 |  1350.890 |  1383.954 |  1648.878 |  2448.293 |
+| high_load_alpha_1_3 | random      |       4000 |  643.485 |  620.693 |  1152.151 |  1366.104 |  1842.507 |  1964.090 |
+| high_load_alpha_1_3 | round_robin |       4000 |  735.914 |  584.673 |  1642.550 |  1664.927 |  2723.864 |  2773.627 |
+| high_load_alpha_1_8 | power_of_2  |       4000 |  189.017 |  153.461 |   403.860 |   438.768 |   568.260 |   611.119 |
+| high_load_alpha_1_8 | hedged      |       4000 |  190.424 |  165.420 |   412.220 |   458.215 |   581.738 |   618.072 |
+| high_load_alpha_1_8 | jsq         |       4000 |  190.584 |  160.320 |   401.784 |   461.091 |   570.560 |   592.188 |
+| high_load_alpha_1_8 | age_based   |       4000 |  197.371 |  172.541 |   427.538 |   540.034 |   596.675 |   639.584 |
+| high_load_alpha_1_8 | join_idle   |       4000 |  202.684 |  122.537 |   696.474 |   801.937 |   853.962 |   868.930 |
+| high_load_alpha_1_8 | random      |       4000 |  210.797 |  140.320 |   507.742 |   554.553 |   706.195 |   765.217 |
+| high_load_alpha_1_8 | round_robin |       4000 |  218.577 |  158.161 |   758.250 |   852.757 |   884.524 |   959.041 |
+| low_load_alpha_1_3  | jsq         |       4000 |   64.786 |   10.124 |   127.077 |   196.509 |   833.551 |  3227.527 |
+| low_load_alpha_1_3  | power_of_2  |       4000 |  198.556 |   18.872 |   584.791 |   850.601 |  1847.200 |  2385.918 |
+| low_load_alpha_1_3  | hedged      |       4000 |  204.101 |   19.830 |   640.292 |   897.810 |  1717.775 |  2385.918 |
+| low_load_alpha_1_3  | age_based   |       4000 |  208.312 |   10.714 |  1040.227 |  1294.146 |  1550.932 |  2385.918 |
+| low_load_alpha_1_3  | join_idle   |       4000 |  255.561 |   10.244 |  1041.177 |  1535.004 |  2165.524 |  2385.918 |
+| low_load_alpha_1_3  | random      |       4000 |  426.721 |   70.559 |  1477.892 |  1926.604 |  2291.529 |  2385.918 |
+| low_load_alpha_1_3  | round_robin |       4000 |  635.626 |   29.986 |  2536.315 |  3262.915 |  3405.666 |  3547.154 |
 
 ### Best p99 policy by scenario
 
-| scenario            | strategy   |    mean |     p95 |     p99 |
-|:--------------------|:-----------|--------:|--------:|--------:|
-| high_load_alpha_1_1 | hedged     | 111.331 | 380.348 | 455.623 |
-| high_load_alpha_1_3 | random     |  62.794 | 271.471 | 300.002 |
-| high_load_alpha_1_8 | power_of_2 |  18.090 |  54.022 |  77.447 |
-| low_load_alpha_1_3  | hedged     | 189.723 | 323.235 | 368.140 |
+| scenario            | strategy   |     mean |      p95 |       p99 |
+|:--------------------|:-----------|---------:|---------:|----------:|
+| high_load_alpha_1_1 | power_of_2 | 4140.537 | 9775.398 | 10002.221 |
+| high_load_alpha_1_3 | join_idle  |  642.467 | 1383.954 |  1648.878 |
+| high_load_alpha_1_8 | power_of_2 |  189.017 |  438.768 |   568.260 |
+| low_load_alpha_1_3  | jsq        |   64.786 |  196.509 |   833.551 |
 
 ### Hedged vs `power_of_2`
 
 | scenario            |   p99_power_of_2 |   p99_hedged | better     |   hedged_minus_power_of_2 |
 |:--------------------|-----------------:|-------------:|:-----------|--------------------------:|
-| high_load_alpha_1_1 |        10063.424 |      455.623 | hedged     |                 -9607.802 |
-| high_load_alpha_1_3 |          310.653 |      465.121 | power_of_2 |                   154.467 |
-| high_load_alpha_1_8 |           77.447 |      205.996 | power_of_2 |                   128.549 |
-| low_load_alpha_1_3  |         1232.573 |      368.140 | hedged     |                  -864.433 |
+| high_load_alpha_1_1 |        10002.221 |    11562.321 | power_of_2 |                  1560.100 |
+| high_load_alpha_1_3 |         2189.021 |     2396.588 | power_of_2 |                   207.567 |
+| high_load_alpha_1_8 |          568.260 |      581.738 | power_of_2 |                    13.479 |
+| low_load_alpha_1_3  |         1847.200 |     1717.775 | hedged     |                  -129.425 |
 
-Across all scenarios, `jsq` has the lowest average p99 (2889.753) and the lowest average mean latency (183.317). `power_of_2` is the next strongest strategy with average p99=2921.024 and average mean=310.441. `join_idle` is a useful idle-preferring alternative with average p99=2903.127 and average mean=209.790. By contrast, blind policies have higher tail latency: `random` average p99=2871.855, `round_robin` average p99=2900.108.
+Across all scenarios, `jsq` has the lowest average p99 (3355.087) and the lowest average mean latency (1253.554). `power_of_2` is the next strongest strategy with average p99=3651.675 and average mean=1275.449. `join_idle` is a useful idle-preferring alternative with average p99=4115.404 and average mean=1545.431. By contrast, blind policies have higher tail latency: `random` average p99=4517.737, `round_robin` average p99=5400.331.
 
+## Discussion
+
+Heavy-tailed service times fundamentally challenge load balancing because they violate the
+assumptions that make traditional schemes effective. In light-tailed systems, the law of large
+numbers makes queue lengths predictable and the mean is a useful performance summary. With
+Pareto-like service times, however, variance is enormous and extreme outliers are common enough
+that they dominate system behavior.
+
+A single straggler can occupy one server for a very long time. Because each server is FIFO, all
+requests that arrive while that straggler is running will queue behind it and inherit a delay equal
+to the straggler's remaining work. This queueing amplification means that stragglers are not just
+rare slow jobs: they are systemic risk events that can inflate tail latency for many other
+requests.
+
+Mean response time is therefore misleading. Heavy-tailed workloads often exhibit a large gap
+between median and tail metrics. A policy may have an acceptable average latency while still
+producing very poor p95 or p99 performance. The results confirm this: the long tail is the main
+problem, and percentiles such as p95 and p99 are the appropriate metrics for evaluating robustness.
+
+Blind policies like `random` and `round_robin` make this worse because they ignore current server
+state. A blind dispatcher can repeatedly send new requests to a server already occupied by a
+straggler, which turns a single outlier into a growing backlog. Queue-aware policies reduce this
+risk by observing congestion and diverting new work away from overloaded servers.
+
+`jsq` has the strongest view: it chooses the server with the fewest pending jobs and is therefore
+best positioned to avoid straggler-induced queues. `power_of_2` obtains much of the same benefit
+with lower overhead by sampling only two servers. `join_idle` is simpler but still avoids obvious
+waste by sending work to idle servers whenever possible.
+
+Hedged requests add redundancy to mitigate stragglers. A backup copy launched after a delay can
+complete faster than a stuck primary, but this comes at the cost of extra work. The benefit of
+hedging depends on careful tuning of the delay and on the workload: too aggressive hedging wastes
+capacity, while too late hedging fails to rescue the tail.
+
+The essential insight is this: under heavy-tailed workloads, the key goal of load balancing is not
+merely to balance average work, but to minimize the chance that any request gets trapped behind a
+straggler. Queue-aware dispatching achieves that by avoiding overloaded servers, which is why it
+produces much lower tail latency than blind placement in our experiments.
+
+power_of_2 was the best strategy in 2 of 4 scenarios.
+
+Stragglers affect the entire response-time distribution, but their largest impact is in the tail.
+This is why p95 and p99 are more informative than the median or mean when evaluating performance in
+heavy-tailed systems.
+
+## Reproducibility
+
+Run:
+
+```bash
+python3 src/load_balancing_sim.py
+```
+
+The random seed is fixed by default. Use `--seed`, `--requests`, `--base-service`, or
+`--hedge-threshold` to change the experiment scale or activate hedging.

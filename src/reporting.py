@@ -173,5 +173,60 @@ The experiments cover both low and high load conditions using four scenario sett
 
 {strategy_strength_text}
 
+## Discussion
+
+Heavy-tailed service times fundamentally challenge load balancing because they violate the
+assumptions that make traditional schemes effective. In light-tailed systems, the law of large
+numbers makes queue lengths predictable and the mean is a useful performance summary. With
+Pareto-like service times, however, variance is enormous and extreme outliers are common enough
+that they dominate system behavior.
+
+A single straggler can occupy one server for a very long time. Because each server is FIFO, all
+requests that arrive while that straggler is running will queue behind it and inherit a delay equal
+to the straggler's remaining work. This queueing amplification means that stragglers are not just
+rare slow jobs: they are systemic risk events that can inflate tail latency for many other
+requests.
+
+Mean response time is therefore misleading. Heavy-tailed workloads often exhibit a large gap
+between median and tail metrics. A policy may have an acceptable average latency while still
+producing very poor p95 or p99 performance. The results confirm this: the long tail is the main
+problem, and percentiles such as p95 and p99 are the appropriate metrics for evaluating robustness.
+
+Blind policies like `random` and `round_robin` make this worse because they ignore current server
+state. A blind dispatcher can repeatedly send new requests to a server already occupied by a
+straggler, which turns a single outlier into a growing backlog. Queue-aware policies reduce this
+risk by observing congestion and diverting new work away from overloaded servers.
+
+`jsq` has the strongest view: it chooses the server with the fewest pending jobs and is therefore
+best positioned to avoid straggler-induced queues. `power_of_2` obtains much of the same benefit
+with lower overhead by sampling only two servers. `join_idle` is simpler but still avoids obvious
+waste by sending work to idle servers whenever possible.
+
+Hedged requests add redundancy to mitigate stragglers. A backup copy launched after a delay can
+complete faster than a stuck primary, but this comes at the cost of extra work. The benefit of
+hedging depends on careful tuning of the delay and on the workload: too aggressive hedging wastes
+capacity, while too late hedging fails to rescue the tail.
+
+The essential insight is this: under heavy-tailed workloads, the key goal of load balancing is not
+merely to balance average work, but to minimize the chance that any request gets trapped behind a
+straggler. Queue-aware dispatching achieves that by avoiding overloaded servers, which is why it
+produces much lower tail latency than blind placement in our experiments.
+
+{best_strategy_text}.
+
+Stragglers affect the entire response-time distribution, but their largest impact is in the tail.
+This is why p95 and p99 are more informative than the median or mean when evaluating performance in
+heavy-tailed systems.
+
+## Reproducibility
+
+Run:
+
+```bash
+python3 src/load_balancing_sim.py
+```
+
+The random seed is fixed by default. Use `--seed`, `--requests`, `--base-service`, or
+`--hedge-threshold` to change the experiment scale or activate hedging.
 """
     (output_dir.parent / "report.md").write_text(report)

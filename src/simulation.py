@@ -15,6 +15,7 @@ NUM_SERVERS = 3
 
 @dataclass(frozen=True)
 class Request:
+    # Represents an incoming request with arrival and service-time parameters.
     request_id: int
     arrival_time: float
     x: float
@@ -24,6 +25,7 @@ class Request:
 
 @dataclass
 class Job:
+    # A queued or running job created from a request.
     request: Request
     start_time: float | None = None
     is_backup: bool = False
@@ -32,6 +34,7 @@ class Job:
 
 @dataclass
 class Server:
+    # Tracks the state of a single server in the simulation.
     server_id: int
     queue: list[Job] = field(default_factory=list)
     current: Job | None = None
@@ -40,9 +43,11 @@ class Server:
     completed: int = 0
 
     def pending_count(self) -> int:
+        # Count the current job plus queued jobs.
         return len(self.queue) + (1 if self.current is not None else 0)
 
     def current_job_age(self, now: float) -> float:
+        # Age of the running job, used by age-based dispatching.
         if self.current is None or self.current.start_time is None:
             return 0.0
         return now - self.current.start_time
@@ -52,6 +57,7 @@ Strategy = Callable[[Request, list[Server], float, random.Random], int]
 
 
 def pareto_service_time(x: float, alpha: float, base_service: float, rng: random.Random) -> float:
+    # Generate a heavy-tailed service time for a request.
     return base_service * x * rng.paretovariate(alpha)
 
 
@@ -65,6 +71,7 @@ def start_next_job(
     now: float,
     event_queue: list[tuple],
 ) -> None:
+    # If the server is idle and has queued jobs, start the next job immediately.
     if server.current is not None or not server.queue:
         return
     job = server.queue.pop(0)
@@ -76,6 +83,7 @@ def start_next_job(
 
 
 def stable_seed(*parts: object) -> int:
+    # Deterministic hashing helper used to produce reproducible RNG seeds.
     seed_material = ":".join(str(part) for part in parts).encode("utf-8")
     return int.from_bytes(hashlib.sha256(seed_material).digest()[:4], "big")
 
@@ -86,6 +94,7 @@ def generate_workload(
     seed: int,
     base_service: float,
 ) -> list[Request]:
+    # Generate a synthetic arrival trace for a given scenario.
     rng = random.Random(stable_seed(seed, scenario.name, "workload"))
     now = 0.0
     workload = []
@@ -113,6 +122,8 @@ def simulate(
     base_service: float,
     hedge_threshold: float = 0.0,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
+    # Run the event-driven server simulation for one strategy and scenario.
+    # This simulates arrivals, completions, and optional hedged backup requests.
     rng = random.Random(stable_seed(seed, scenario.name, strategy_name, "dispatcher"))
     strategy = strategies[strategy_name]
     servers = [Server(server_id=i) for i in range(NUM_SERVERS)]
@@ -160,6 +171,7 @@ def simulate(
                 request_id = job.request.request_id
 
                 if request_id in completed_requests:
+                    # This completion belongs to a stale backup job after the request was already finished.
                     server.current = None
                     server.current_finish_time = None
                     start_next_job(server, now, event_queue)

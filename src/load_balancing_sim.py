@@ -13,6 +13,10 @@ DEFAULT_SEED = 20260523
 
 @dataclass(frozen=True)
 class Scenario:
+    # Represents a workload scenario for the simulation.
+    # - name: human-readable identifier used in output and plots
+    # - arrival_rate: request arrival intensity relative to service capacity
+    # - alpha: Pareto tail parameter controlling service time variability
     name: str
     arrival_rate: float
     alpha: float
@@ -27,6 +31,9 @@ SCENARIOS = [
 
 
 def run_experiments(num_requests: int, seed: int, base_service: float, output_dir: Path, hedge_threshold: float = 0.0) -> None:
+    # Run the full set of experiments for all scenarios and strategies.
+    # Generates workloads, runs each dispatching strategy, collects outputs,
+    # and saves aggregated results, plots, and a summary report.
     output_dir.mkdir(parents=True, exist_ok=True)
     responses = []
     loads = []

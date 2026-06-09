@@ -39,26 +39,26 @@ def join_idle_strategy(_: object, servers: list[object], __: float, rng: random.
     return rng.randrange(len(servers))
 
 
-def age_based_strategy(_: object, servers: list[object], now: float, __: random.Random) -> int:
-    # Prefer idle servers first, then choose the server with the oldest current job.
-    # Ties are broken by pending queue length and server id.
-    idle_servers = [server for server in servers if server.current is None]
-    if idle_servers:
-        return min(idle_servers, key=lambda server: server.server_id).server_id
+def size_aware_strategy(
+    request: object,
+    servers: list[object],
+    _: float,
+    __: random.Random,
+    threshold: float = 0.5,
+) -> int:
+    # Small jobs use servers 0 and 1; large jobs are isolated on server 2.
+    # Within the selected class, choose the shortest queue.
+    if request.x <= threshold:
+        candidates = servers[:2]
+    else:
+        candidates = servers[2:]
 
-    return min(
-        servers,
-        key=lambda server: (
-            server.current_job_age(now),
-            server.pending_count(),
-            server.server_id,
-        ),
-    ).server_id
+    return min(candidates, key=lambda server: (server.pending_count(), server.server_id)).server_id
 
 
-def hedged_strategy(request: object, servers: list[object], now: float, rng: random.Random) -> int:
-    # Use two random choices to mimic hedged requests.
-    # The selection is still based on queue length among sampled servers.
+def hedged_strategy(_: object, servers: list[object], __: float, rng: random.Random) -> int:
+    # Primary placement for hedging: choose the shorter queue among two sampled servers.
+    # Backup copies are launched by the simulator when --hedge-threshold is positive.
     candidates = rng.sample(servers, k=min(2, len(servers)))
     return min(candidates, key=lambda server: (server.pending_count(), server.server_id)).server_id
 
@@ -69,6 +69,6 @@ STRATEGIES: dict[str, Strategy] = {
     "jsq": jsq_strategy,
     "power_of_2": power_of_2_strategy,
     "join_idle": join_idle_strategy,
-    "age_based": age_based_strategy,
+    "size_aware": size_aware_strategy,
     "hedged": hedged_strategy,
 }

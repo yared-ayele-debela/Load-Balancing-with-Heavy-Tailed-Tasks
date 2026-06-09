@@ -2,7 +2,5 @@
 __pycache__/
 *.pyc
 
-notes/oral_exam_qa.md
-notes/oral_exam_questions.md
-notes/study.md
+notes/*
 

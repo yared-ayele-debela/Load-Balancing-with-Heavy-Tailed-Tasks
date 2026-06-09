@@ -47,7 +47,7 @@ class Server:
         return len(self.queue) + (1 if self.current is not None else 0)
 
     def current_job_age(self, now: float) -> float:
-        # Age of the running job, used by age-based dispatching.
+        # Age of the running job, available to strategies that use service-age information.
         if self.current is None or self.current.start_time is None:
             return 0.0
         return now - self.current.start_time

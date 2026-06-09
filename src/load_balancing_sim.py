@@ -27,6 +27,7 @@ SCENARIOS = [
     Scenario("high_load_alpha_1_3", arrival_rate=0.75, alpha=1.3),
     Scenario("high_load_alpha_1_8", arrival_rate=1.05, alpha=1.8),
     Scenario("high_load_alpha_1_1", arrival_rate=0.50, alpha=1.1),
+    Scenario("high_load_alpha_2_0", arrival_rate=0.75, alpha=2.0),  # ADD THIS
 ]
 
 

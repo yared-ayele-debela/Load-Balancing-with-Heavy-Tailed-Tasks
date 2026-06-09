@@ -30,7 +30,7 @@ python3 src/load_balancing_sim.py \
 - `--seed`: random seed for reproducible workloads.
 - `--base-service`: base service multiplier for task duration.
 - `--hedge-threshold`: delay before launching a backup request in the `hedged` policy.
-  - `0.0` disables hedging and makes `hedged` behave like `power_of_2`.
+  - `0.0` disables backup copies; `hedged` then only uses its `power_of_2` primary placement rule.
   - positive values enable backup replication after the specified time.
 - `--output-dir`: directory in which to save CSV results and plots.
 
@@ -49,7 +49,7 @@ Outputs are written to:
 - `jsq`: join shortest queue; choose the server with the fewest pending jobs.
 - `power_of_2`: sample two servers and choose the one with the shorter queue.
 - `join_idle`: dispatch to an idle server if one exists, otherwise assign randomly.
-- `age_based`: prefers idle servers; otherwise chooses the server with the youngest current job.
+- `size_aware`: route jobs with `x <= 0.5` to servers 0 and 1, and larger jobs to server 2.
 - `hedged`: start with a `power_of_2` primary placement and launch a backup request after `--hedge-threshold` if the primary copy is still running.
 
 ## Developer Notes
@@ -89,4 +89,3 @@ Notes for developers
 
 Contact
 - If you want changes to the module layout or additional developer docs, tell me what you prefer.
-

@@ -32,11 +32,11 @@ def power_of_2_strategy(_: object, servers: list[object], __: float, rng: random
 
 def join_idle_strategy(_: object, servers: list[object], __: float, rng: random.Random) -> int:
     # If any server is idle, assign to the lowest-idle server.
-    # Otherwise fall back to a random selection.
+    # Otherwise fall back to the shortest queue among busy servers.
     idle_servers = [server for server in servers if server.current is None]
     if idle_servers:
         return min(idle_servers, key=lambda server: server.server_id).server_id
-    return rng.randrange(len(servers))
+    return min(servers, key=lambda server: (server.pending_count(), server.server_id)).server_id
 
 
 def size_aware_strategy(

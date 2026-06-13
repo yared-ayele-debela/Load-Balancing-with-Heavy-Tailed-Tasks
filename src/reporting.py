@@ -460,7 +460,7 @@ The evaluated policies are:
 - `round_robin`: deterministic cyclic placement.
 - `jsq`: join-shortest-queue — chooses the server with the fewest pending jobs.
 - `power_of_2`: samples two servers and chooses the shorter queue.
-- `join_idle`: dispatches to an idle server if available, otherwise falls back to random.
+- `join_idle`: dispatches to an idle server if available, otherwise falls back to the shortest queue.
 - `size_aware`: routes small jobs (x <= 0.5) to servers 0 and 1 via shortest-queue,
   and large jobs exclusively to server 2.
 {hedge_policy_text}

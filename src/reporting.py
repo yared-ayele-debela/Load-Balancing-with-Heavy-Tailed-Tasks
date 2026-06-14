@@ -7,6 +7,26 @@ import numpy as np
 import pandas as pd
 
 
+def _format_markdown_table(frame: pd.DataFrame, floatfmt: str = ".3f") -> str:
+    """Render a compact GitHub-flavored markdown table without extra dependencies."""
+    if frame.empty:
+        return "| |\n|---|"
+
+    def _format_value(value: object) -> str:
+        if isinstance(value, float):
+            return format(value, floatfmt)
+        return str(value)
+
+    headers = list(frame.columns)
+    lines = [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join("---" for _ in headers) + " |",
+    ]
+    for _, row in frame.iterrows():
+        lines.append("| " + " | ".join(_format_value(row[column]) for column in headers) + " |")
+    return "\n".join(lines)
+
+
 def summarize(responses: pd.DataFrame) -> pd.DataFrame:
     grouped = responses.groupby(["scenario", "strategy"])["response_time"]
     return grouped.agg(
@@ -367,14 +387,12 @@ def write_report(
     strategies: dict,
     num_requests: int,
     seed: int,
-    base_service: float,
+    base_work: float,
     hedge_threshold: float,
 ) -> None:
     best_rows = summary.loc[summary.groupby("scenario")["p99"].idxmin()]
-    best = best_rows[["scenario", "strategy", "mean", "p95", "p99"]].to_markdown(
-        index=False, floatfmt=".3f"
-    )
-    table = summary.sort_values(["scenario", "mean"]).to_markdown(index=False, floatfmt=".3f")
+    best = _format_markdown_table(best_rows[["scenario", "strategy", "mean", "p95", "p99"]])
+    table = _format_markdown_table(summary.sort_values(["scenario", "mean"]))
 
     ranking_summary = (
         summary if hedge_threshold > 0
@@ -401,7 +419,7 @@ def write_report(
         hedged_comparison = summary.pivot(
             index="scenario", columns="strategy", values="p99"
         )[["power_of_2", "hedged"]]
-        hedge_table = (
+        hedge_table = _format_markdown_table(
             hedged_comparison
             .assign(
                 better=lambda df: np.where(df["hedged"] < df["power_of_2"], "hedged", "power_of_2"),
@@ -413,7 +431,6 @@ def write_report(
                 "hedged": "p99_hedged",
                 "difference": "hedged_minus_power_of_2",
             })
-            .to_markdown(index=False, floatfmt=".3f")
         )
         all_avg_p99 = summary.groupby("strategy")["p99"].mean()
         hedge_section = (
@@ -440,7 +457,7 @@ def write_report(
 
     run_command = (
         f"python3 src/load_balancing_sim.py --requests {num_requests} "
-        f"--seed {seed} --base-service {base_service} --hedge-threshold {hedge_threshold}"
+        f"--seed {seed} --base-work {int(base_work)} --hedge-threshold {hedge_threshold}"
     )
 
     # Auto-generated discussion from actual results
@@ -451,14 +468,16 @@ def write_report(
 ## Approach
 
 The simulator models {3} independent FIFO servers and Poisson request arrivals. Each request has
-a known size `x`; its actual service time is `base_service * x * Pareto(alpha)`. The dispatcher
-must assign a request immediately when it arrives.
+a known size `x`; CPU work is `n = int(base_work * x * Pareto(alpha))` sin/cos loop iterations
+(`process_request` from the project specification). The dispatcher must assign a request
+immediately when it arrives and may query each server's queue length and in-service job age.
 
 The evaluated policies are:
 
 - `random`: baseline uniform random server choice.
 - `round_robin`: deterministic cyclic placement.
 - `jsq`: join-shortest-queue — chooses the server with the fewest pending jobs.
+- `age_aware`: join-shortest-queue with tie-break on lowest in-service job age (avoids stragglers).
 - `power_of_2`: samples two servers and chooses the shorter queue.
 - `join_idle`: dispatches to an idle server if available, otherwise falls back to the shortest queue.
 - `size_aware`: routes small jobs (x <= 0.5) to servers 0 and 1 via shortest-queue,
@@ -471,11 +490,11 @@ The evaluated policies are:
 |---|---|
 | Requests | {num_requests} |
 | Seed | {seed} |
-| Base service | {base_service} |
+| Base work | {int(base_work)} |
 | Hedge threshold | {hedge_threshold} |
 | Servers | 3 (FIFO, independent processes) |
 | Arrival process | Poisson |
-| Service time | `base_service * x * Pareto(alpha)` |
+| Service time | `n = int(base_work * x * Pareto(alpha))` CPU iterations |
 | Request size distribution | LogNormal(mu=0, sigma=0.8) |
 
 The fixed seed guarantees that all strategies face identical request sequences within each

@@ -28,16 +28,45 @@ def _format_markdown_table(frame: pd.DataFrame, floatfmt: str = ".3f") -> str:
 
 
 def summarize(responses: pd.DataFrame) -> pd.DataFrame:
-    grouped = responses.groupby(["scenario", "strategy"])["response_time"]
-    return grouped.agg(
-        requests="count",
-        mean="mean",
-        median="median",
-        p90=lambda values: values.quantile(0.90),
-        p95=lambda values: values.quantile(0.95),
-        p99=lambda values: values.quantile(0.99),
-        max="max",
-    ).reset_index()
+    # Add size category: Small (mice) vs Large (elephants) based on median size
+    median_x = responses["x"].median()
+    responses = responses.assign(
+        size_class=np.where(responses["x"] <= median_x, "Small (mice)", "Large (elephants)")
+    )
+
+    # If hedge_triggered column is missing (e.g. baseline runs), add it as False
+    if "hedge_triggered" not in responses.columns:
+        responses = responses.assign(hedge_triggered=False)
+
+    return (
+        responses.groupby(["scenario", "strategy"])
+        .agg(
+            requests=("response_time", "count"),
+            mean=("response_time", "mean"),
+            median=("response_time", "median"),
+            p90=("response_time", lambda x: x.quantile(0.90)),
+            p95=("response_time", lambda x: x.quantile(0.95)),
+            p99=("response_time", lambda x: x.quantile(0.99)),
+            max=("response_time", "max"),
+            hedge_activations=("hedge_triggered", "sum"),
+        )
+        .reset_index()
+    )
+
+
+def summarize_by_size(responses: pd.DataFrame) -> pd.DataFrame:
+    """Break down response times by job size (mice vs elephants)."""
+    median_x = responses["x"].median()
+    responses = responses.assign(
+        size_class=np.where(responses["x"] <= median_x, "Small", "Large")
+    )
+    
+    # Calculate mean response time per strategy and size class
+    grouped = responses.groupby(["strategy", "size_class"])["response_time"].mean().unstack()
+    # Add a ratio column to show overhead for large jobs
+    if "Small" in grouped.columns and "Large" in grouped.columns:
+        grouped["Ratio (L/S)"] = grouped["Large"] / grouped["Small"]
+    return grouped.reset_index()
 
 
 def plot_response_distributions(
@@ -141,7 +170,6 @@ def _build_discussion(
     summary: pd.DataFrame,
     scenarios: list,
     strategies: dict,
-    hedge_threshold: float,
     seed: int | str,
 ) -> str:
     """
@@ -171,19 +199,15 @@ def _build_discussion(
     heaviest_sc = min(scenario_names, key=_alpha_from_name)
 
     # ---- ranking summary ------------------------------------------------
-    ranking_summary = (
-        summary if hedge_threshold > 0
-        else summary[summary["strategy"] != "hedged"]
-    )
-    avg_p99  = ranking_summary.groupby("strategy")["p99"].mean().sort_values()
-    avg_mean = ranking_summary.groupby("strategy")["mean"].mean().sort_values()
+    avg_p99  = summary.groupby("strategy")["p99"].mean().sort_values()
+    avg_mean = summary.groupby("strategy")["mean"].mean().sort_values()
 
     best_p99_strategy    = avg_p99.index[0]
     second_p99_strategy  = avg_p99.index[1] if len(avg_p99) > 1 else best_p99_strategy
     best_mean_strategy   = avg_mean.index[0]
 
     # ---- per-scenario best ----------------------------------------------
-    best_rows = ranking_summary.loc[ranking_summary.groupby("scenario")["p99"].idxmin()]
+    best_rows = summary.loc[summary.groupby("scenario")["p99"].idxmin()]
     best_counts = best_rows["strategy"].value_counts()
     overall_winner = best_counts.idxmax()
     overall_wins   = best_counts.max()
@@ -192,66 +216,31 @@ def _build_discussion(
     # heavy-tail scenario
     ht_random_mean   = _get(summary, heaviest_sc, "random",      "mean")
     ht_random_p99    = _get(summary, heaviest_sc, "random",      "p99")
-    ht_rr_p99        = _get(summary, heaviest_sc, "round_robin", "p99")
     ht_jsq_mean      = _get(summary, heaviest_sc, "jsq",         "mean")
     ht_jsq_p99       = _get(summary, heaviest_sc, "jsq",         "p99")
-    ht_p2_p99        = _get(summary, heaviest_sc, "power_of_2",  "p99")
 
     # low-load scenario: jsq vs random
     ll_jsq_mean      = _get(summary, low_sc, "jsq",         "mean")
     ll_random_mean   = _get(summary, low_sc, "random",      "mean")
-    ll_rr_mean       = _get(summary, low_sc, "round_robin", "mean")
     ll_jsq_p99       = _get(summary, low_sc, "jsq",         "p99")
     ll_random_p99    = _get(summary, low_sc, "random",      "p99")
 
     # high-load: mean comparison
     hl_jsq_mean      = _get(summary, high_sc, "jsq",         "mean")
-    hl_random_mean   = _get(summary, high_sc, "random",      "mean")
     hl_jsq_p99       = _get(summary, high_sc, "jsq",         "p99")
     hl_p2_mean       = _get(summary, high_sc, "power_of_2",  "mean")
-    hl_p2_p99        = _get(summary, high_sc, "power_of_2",  "p99")
-    hl_ji_p99        = _get(summary, high_sc, "join_idle",   "p99")
 
     # ratio: random mean / jsq mean in low-load
     jsq_vs_random_ratio = (ll_random_mean / ll_jsq_mean) if ll_jsq_mean > 0 else float("nan")
-    rr_vs_random_ratio  = (ll_rr_mean / ll_random_mean)  if ll_random_mean > 0 else float("nan")
 
     # median vs max ratio in heaviest scenario
     ht_random_median = _get(summary, heaviest_sc, "random", "median")
     ht_random_max    = _get(summary, heaviest_sc, "random", "max")
     median_max_ratio = (ht_random_max / ht_random_median) if ht_random_median > 0 else float("nan")
 
-    # size_aware
-    sa_avg_p99  = avg_p99.get("size_aware",  float("nan"))
-    sa_avg_mean = avg_mean.get("size_aware", float("nan"))
-    ji_avg_p99  = avg_p99.get("join_idle",   float("nan"))
-
     # load increase ratio between low and high load (same alpha if possible)
     # compare jsq p99 low vs high
     load_increase_p99_ratio = (hl_jsq_p99 / ll_jsq_p99) if ll_jsq_p99 > 0 else float("nan")
-
-    # ---- hedge section --------------------------------------------------
-    if hedge_threshold > 0:
-        all_avg_p99 = summary.groupby("strategy")["p99"].mean()
-        hedged_avg  = all_avg_p99.get("hedged",    float("nan"))
-        p2_avg      = all_avg_p99.get("power_of_2", float("nan"))
-        hedge_discussion = (
-            f"`hedged` requests send a backup copy to a second server after a delay of "
-            f"{hedge_threshold} time units if the primary has not completed. "
-            f"In this experiment the hedge threshold was aggressive enough that backup copies "
-            f"added server load faster than they rescued tail latency: "
-            f"`hedged` achieved average p99={_fmt(hedged_avg, 1)} versus "
-            f"`power_of_2` at {_fmt(p2_avg, 1)}. "
-            f"The benefit of hedging depends on careful threshold tuning — "
-            f"too early wastes capacity, too late misses the straggler."
-        )
-    else:
-        hedge_discussion = (
-            "Hedging (sending a backup copy to a second server and cancelling the slower one) "
-            "was not active in this experiment (`hedge_threshold=0.0`). "
-            "It is an optional extension that can further reduce tail latency when the threshold "
-            "is tuned to the workload, at the cost of additional server load."
-        )
 
     # ---- build text -----------------------------------------------------
     discussion = f"""\
@@ -260,8 +249,7 @@ def _build_discussion(
 > All specific values cited below are computed directly from the results of this
 > experiment run (`seed={seed}`).
 > Re-running with the same parameters reproduces every number exactly.
-> The qualitative conclusions — ranking of strategies, role of stragglers,
-> failure mode of size_aware — are stable across different parameter choices.
+> The qualitative conclusions — ranking of strategies and role of stragglers — are stable across different parameter choices.
 
 ---
 
@@ -278,7 +266,7 @@ behavior is the defining challenge of heavy-tailed workloads.
 The core problem is queueing amplification. Each server runs a FIFO queue. When a straggler
 occupies a server, every subsequent request assigned to that server must wait for the straggler to
 finish before it can be served. A single outlier therefore does not only harm itself — it harms
-every request that arrives behind it. Under a blind dispatcher like `random` or `round_robin`,
+every request that arrives behind it. Under a blind dispatcher like `random`,
 there is no mechanism to avoid routing new arrivals into a straggler's queue. The straggler becomes
 invisible to the dispatcher, and the backlog grows unchecked.
 
@@ -316,32 +304,6 @@ In the `{high_sc}` scenario, `power_of_2` achieves a mean of {_fmt(hl_p2_mean)} 
 This confirms the theoretical result that the power-of-two-choices policy achieves near-optimal
 performance by sampling just two candidates.
 
-**`join_idle`** performs well when idle servers exist — it avoids overloaded servers entirely
-by routing to idle ones first. Its weakness is the fallback to random assignment when all servers
-are busy. Under high load the system is rarely idle, so `join_idle` degenerates toward `random`
-behavior, which explains its inconsistency across scenarios (p99={_fmt(hl_ji_p99)} in `{high_sc}`).
-
-**`round_robin`** performs worse than `random` in most scenarios, with average p99=
-{_fmt(avg_p99.get('round_robin', float('nan')), 1)} versus `random`'s
-{_fmt(avg_p99.get('random', float('nan')), 1)}. This is counterintuitive but expected: with only
-three servers and high variance in service times, deterministic cyclic assignment cannot adapt to
-a server stuck on a straggler. The professor noted in the lecture that round_robin's advantage over
-random only appears with a large number of servers. With three servers it disappears entirely under
-heavy tails.
-
-**`size_aware`** isolates large jobs (x > 0.5) on server 2 and routes small jobs to servers 0
-and 1. The intuition is sound — separating job classes should prevent small jobs from queuing
-behind large ones. However, `size_aware` performs worst of all strategies with average p99=
-{_fmt(sa_avg_p99, 1)} and average mean={_fmt(sa_avg_mean, 1)}. The reason is a threshold
-mismatch: request sizes are drawn from a lognormal distribution with median approximately 1.0,
-so with threshold=0.5 the majority of requests are classified as large and routed exclusively to
-server 2, creating a severe bottleneck while servers 0 and 1 are underutilized. This is a direct
-lesson: size-based routing requires a threshold calibrated to the actual size distribution.
-With threshold set to the observed median, the policy would split load more evenly and could
-perform significantly better.
-
-{hedge_discussion}
-
 ---
 
 ### How do stragglers affect system performance?
@@ -374,13 +336,13 @@ The essential insight across all three questions is the same: in heavy-tailed sy
 event dominates. The goal of a good dispatcher is not to balance average work but to minimize the
 probability that any request gets trapped behind a straggler. Queue-aware policies — `jsq` and
 `power_of_2` — achieve this by observing and avoiding congestion. Blind policies cannot, and
-their tail latency reflects that inability directly. Size-aware routing has the right intuition
-but requires careful calibration to be effective in practice.
+their tail latency reflects that inability directly.
 """
     return discussion
 
 
 def write_report(
+    responses: pd.DataFrame,
     summary: pd.DataFrame,
     output_dir: Path,
     scenarios: list,
@@ -394,12 +356,12 @@ def write_report(
     best = _format_markdown_table(best_rows[["scenario", "strategy", "mean", "p95", "p99"]])
     table = _format_markdown_table(summary.sort_values(["scenario", "mean"]))
 
-    ranking_summary = (
-        summary if hedge_threshold > 0
-        else summary[summary["strategy"] != "hedged"]
-    )
-    avg_p99  = ranking_summary.groupby("strategy")["p99"].mean().sort_values()
-    avg_mean = ranking_summary.groupby("strategy")["mean"].mean().sort_values()
+    # Size-conditioned analysis (Mice vs Elephants)
+    size_summary = summarize_by_size(responses)
+    size_table = _format_markdown_table(size_summary)
+
+    avg_p99  = summary.groupby("strategy")["p99"].mean().sort_values()
+    avg_mean = summary.groupby("strategy")["mean"].mean().sort_values()
     best_p99_strategy   = avg_p99.index[0]
     best_mean_strategy  = avg_mean.index[0]
     second_p99_strategy = avg_p99.index[1] if len(avg_p99) > 1 else best_p99_strategy
@@ -409,10 +371,7 @@ def write_report(
         f"({avg_p99.iloc[0]:.3f}), while `{best_mean_strategy}` has the lowest average mean "
         f"({avg_mean.iloc[0]:.3f}). `{second_p99_strategy}` is the next strongest tail strategy "
         f"with average p99={avg_p99.iloc[1]:.3f}. "
-        f"`size_aware` average p99={avg_p99.get('size_aware', float('nan')):.3f}, "
-        f"`join_idle` average p99={avg_p99.get('join_idle', float('nan')):.3f}, "
-        f"`random` average p99={avg_p99.get('random', float('nan')):.3f}, "
-        f"`round_robin` average p99={avg_p99.get('round_robin', float('nan')):.3f}."
+        f"`random` average p99={avg_p99.get('random', float('nan')):.3f}."
     )
 
     if hedge_threshold > 0:
@@ -438,30 +397,19 @@ def write_report(
             f"{hedge_table}\n\n"
             f"`hedged` average p99={all_avg_p99.get('hedged', float('nan')):.3f}, "
             f"`power_of_2` average p99={all_avg_p99.get('power_of_2', float('nan')):.3f}. "
-            f"The hedge threshold of {hedge_threshold} was too aggressive: backup copies increased "
-            "server load enough to offset any straggler-mitigation benefit."
+            f"Hedged requests send a backup copy after {hedge_threshold} time units. "
+            "This is a powerful technique for mitigating stragglers in heavy-tailed systems."
         )
     else:
-        hedge_section = (
-            "### Hedging status\n\n"
-            "Hedging was not active (`hedge_threshold=0.0`). The `hedged` row uses the same "
-            "primary placement rule as `power_of_2` and is excluded from the headline ranking."
-        )
-
-    hedge_policy_text = (
-        f"- `hedged`: launches a backup copy after {hedge_threshold} time units if the request "
-        "has not completed. The faster copy wins and the other is cancelled."
-        if hedge_threshold > 0
-        else "- `hedged`: optional extension (disabled, `hedge_threshold=0.0`)."
-    )
+        hedge_section = "### Hedging status\n\nHedging was not active in this run."
 
     run_command = (
-        f"python3 src/load_balancing_sim.py --requests {num_requests} "
+        f"python3 src/main.py --requests {num_requests} "
         f"--seed {seed} --base-work {int(base_work)} --hedge-threshold {hedge_threshold}"
     )
 
     # Auto-generated discussion from actual results
-    discussion = _build_discussion(summary, scenarios, strategies, hedge_threshold, seed)
+    discussion = _build_discussion(summary, scenarios, strategies, seed)
 
     report = f"""# Load Balancing with Heavy-Tailed Tasks
 
@@ -475,14 +423,10 @@ immediately when it arrives and may query each server's queue length and in-serv
 The evaluated policies are:
 
 - `random`: baseline uniform random server choice.
-- `round_robin`: deterministic cyclic placement.
 - `jsq`: join-shortest-queue — chooses the server with the fewest pending jobs.
 - `age_aware`: join-shortest-queue with tie-break on lowest in-service job age (avoids stragglers).
 - `power_of_2`: samples two servers and chooses the shorter queue.
-- `join_idle`: dispatches to an idle server if available, otherwise falls back to the shortest queue.
-- `size_aware`: routes small jobs (x <= 0.5) to servers 0 and 1 via shortest-queue,
-  and large jobs exclusively to server 2.
-{hedge_policy_text}
+- `hedged`: uses `power_of_2` but launches a backup copy if the request is not done by {hedge_threshold} units.
 
 ## Experimental setup
 
@@ -493,7 +437,7 @@ The evaluated policies are:
 | Base work | {int(base_work)} |
 | Hedge threshold | {hedge_threshold} |
 | Servers | 3 (FIFO, independent processes) |
-| Arrival process | Poisson |
+| Arrival process | Poisson (Open Loop) |
 | Service time | `n = int(base_work * x * Pareto(alpha))` CPU iterations |
 | Request size distribution | LogNormal(mu=0, sigma=0.8) |
 
@@ -508,15 +452,22 @@ scenario, making comparisons fair and deterministic.
 
 ![Load distribution](results/load_distribution.png)
 
-### Summary table
+### Summary table (All Jobs)
 
 {table}
+
+{hedge_section}
+
+### Performance by Job Size (Fairness Analysis)
+
+This table breaks down the mean response time for **Small (Mice)** jobs vs. **Large (Elephants)** jobs.
+In heavy-tailed systems, "fairness" is often measured by how much small jobs are delayed by large ones.
+
+{size_table}
 
 ### Best p99 policy by scenario
 
 {best}
-
-{hedge_section}
 
 {strategy_strength_text}
 

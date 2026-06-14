@@ -53,19 +53,15 @@ Outputs are written to:
 ## Strategies
 
 - `random`: uniform random baseline.
-- `round_robin`: cyclic assignment.
 - `jsq`: join shortest queue; choose the server with the fewest pending jobs.
 - `age_aware`: join shortest queue; break ties using in-service job age (avoids stragglers).
 - `power_of_2`: sample two servers and choose the one with the shorter queue.
-- `join_idle`: dispatch to an idle server if one exists, otherwise assign randomly.
-- `size_aware`: route jobs with `x <= 0.5` to servers 0 and 1, and larger jobs to server 2.
-- `hedged`: start with a `power_of_2` primary placement and launch a backup request after `--hedge-threshold` if the primary copy is still running.
 
 ## Developer Notes
 
 Overview
 
-- `src/simulation.py`: shared workload helpers and request dataclasses used by the process runner.
+- `src/workload.py`: shared workload helpers and request dataclasses used by the process runner.
 - `src/strategies.py`: dispatch policies and the `STRATEGIES` mapping.
 - `src/reporting.py`: summary, plotting and report generation utilities.
 - `src/process_runner.py`: multiprocessing dispatcher, workers, and load tester.
@@ -84,7 +80,7 @@ pip install -r requirements.txt
 2. Run a small experiment:
 
 ```bash
-python3 src/main.py --requests 200 --output-dir results_test --hedge-threshold 500
+python3 src/main.py --requests 20 --output-dir results_test
 ```
 
 How to add a strategy
@@ -92,14 +88,9 @@ How to add a strategy
 - Implement a function in `src/strategies.py` with signature `(request, servers, now, rng) -> server_id`.
 - Add the function to the `STRATEGIES` dict using a unique key.
 
-Hedging behavior
-
-- Backup copies are sampled independently (separate Pareto draws) to allow hedging to mitigate stragglers.
-- Control hedging via `--hedge-threshold`.
-
 Notes for developers
 
-- Keep changes modular: workload helpers in `simulation.py`, process orchestration in `process_runner.py`, policies in `strategies.py`, plotting/reporting in `reporting.py`.
+- Keep changes modular: workload helpers in `workload.py`, process orchestration in `process_runner.py`, policies in `strategies.py`, plotting/reporting in `reporting.py`.
 - To run the full evaluation, use `--requests 4000` and an output directory (this can take time).
 
 Contact

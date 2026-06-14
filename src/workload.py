@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import math
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
 
 # Shared constants
@@ -57,14 +58,21 @@ def sample_work_units(
     return max(0, int(base_work * x * multiplier))
 
 
-def execute_work_units(work_units: int) -> float:
+def execute_work_units(
+    work_units: int,
+    should_cancel: Callable[[], bool] | None = None,
+) -> bool:
     """
     Run the deterministic CPU loop for a pre-sampled number of iterations.
+
+    If `should_cancel` becomes true while the request is running, stop early.
     """
     acc = 0.0
     for i in range(work_units):
+        if should_cancel is not None and (i & 0x3FF) == 0 and should_cancel():
+            return False
         acc += math.sin(i) * math.cos(i)
-    return acc
+    return True
 
 
 def generate_workload(

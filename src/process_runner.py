@@ -63,6 +63,7 @@ def _worker_main(
     inbox: mp.Queue,
     results_queue: mp.Queue,
     pin_cores: bool,
+    completed_requests: dict[int, bool],
 ) -> None:
     if pin_cores:
         _set_affinity(worker_id)
@@ -76,32 +77,69 @@ def _worker_main(
         arrival_wall_time = message["arrival_wall_time"]
         dispatch_wall_time = message["dispatch_wall_time"]
         is_backup = message["is_backup"]
+        request_id = request.request_id
+
+        def should_cancel() -> bool:
+            return request_id in completed_requests
 
         start_wall_time = time.perf_counter()
+        if should_cancel():
+            results_queue.put(
+                {
+                    "type": "canceled",
+                    "worker_id": worker_id,
+                    "request": request,
+                    "arrival_wall_time": arrival_wall_time,
+                    "dispatch_wall_time": dispatch_wall_time,
+                    "start_wall_time": start_wall_time,
+                    "completion_wall_time": start_wall_time,
+                    "is_backup": is_backup,
+                    "busy_time": 0.0,
+                }
+            )
+            continue
+
         results_queue.put(
             {
                 "type": "started",
                 "worker_id": worker_id,
-                "request_id": request.request_id,
+                "request_id": request_id,
                 "start_wall_time": start_wall_time,
             }
         )
 
-        execute_work_units(request.work_units)
+        finished = execute_work_units(request.work_units, should_cancel)
         completion_wall_time = time.perf_counter()
+        busy_time = completion_wall_time - start_wall_time
 
-        results_queue.put(
-            {
-                "type": "completed",
-                "worker_id": worker_id,
-                "request": request,
-                "arrival_wall_time": arrival_wall_time,
-                "dispatch_wall_time": dispatch_wall_time,
-                "start_wall_time": start_wall_time,
-                "completion_wall_time": completion_wall_time,
-                "is_backup": is_backup,
-            }
-        )
+        if finished:
+            results_queue.put(
+                {
+                    "type": "completed",
+                    "worker_id": worker_id,
+                    "request": request,
+                    "arrival_wall_time": arrival_wall_time,
+                    "dispatch_wall_time": dispatch_wall_time,
+                    "start_wall_time": start_wall_time,
+                    "completion_wall_time": completion_wall_time,
+                    "is_backup": is_backup,
+                    "busy_time": busy_time,
+                }
+            )
+        else:
+            results_queue.put(
+                {
+                    "type": "canceled",
+                    "worker_id": worker_id,
+                    "request": request,
+                    "arrival_wall_time": arrival_wall_time,
+                    "dispatch_wall_time": dispatch_wall_time,
+                    "start_wall_time": start_wall_time,
+                    "completion_wall_time": completion_wall_time,
+                    "is_backup": is_backup,
+                    "busy_time": busy_time,
+                }
+            )
 
 
 def _load_tester_main(
@@ -142,6 +180,8 @@ def _drain_worker_results(
     strategy_name: str,
     experiment_start_wall: float,
     time_scale: float,
+    shared_completed_requests: dict[int, bool],
+    request_metadata: dict[int, dict[str, Any]],
 ) -> None:
     while True:
         try:
@@ -160,35 +200,51 @@ def _drain_worker_results(
         server = servers[worker_id]
         server.pending = max(0, server.pending - 1)
         server.current_job_start = None
-        server.busy_time += request.service_time
+        
+        busy_wall = result.get("busy_time")
+        if busy_wall is not None:
+            server.busy_time += busy_wall / time_scale
+        else:
+            server.busy_time += request.service_time
 
         request_id = request.request_id
-        if request_id in completed_requests:
+        if result["type"] == "completed":
+            if request_id in completed_requests:
+                continue
+
+            shared_completed_requests[request_id] = True
+            completed_requests.add(request_id)
+            server.completed += 1
+
+            arrival_time = (result["arrival_wall_time"] - experiment_start_wall) / time_scale
+            dispatch_time = (result["dispatch_wall_time"] - experiment_start_wall) / time_scale
+            completion_time = (result["completion_wall_time"] - experiment_start_wall) / time_scale
+            response_time = completion_time - arrival_time
+
+            meta = request_metadata.get(request_id, {})
+            responses.append(
+                {
+                    "scenario": scenario_name,
+                    "strategy": strategy_name,
+                    "request_id": request_id,
+                    "server_id": worker_id,
+                    "arrival_time": arrival_time,
+                    "dispatch_time": dispatch_time,
+                    "completion_time": completion_time,
+                    "x": request.x,
+                    "service_time": request.service_time,
+                    "response_time": response_time,
+                    "is_backup": result["is_backup"],
+                    "primary_server": meta.get("primary_server", worker_id),
+                    "backup_server": meta.get("backup_server"),
+                    "hedge_triggered": meta.get("hedge_triggered", False),
+                    "completed_by_backup": result["is_backup"],
+                    "hedge_delay": meta.get("hedge_delay", 0.0),
+                }
+            )
+        elif result["type"] == "canceled":
+            # A request copy was canceled after another copy completed first.
             continue
-
-        completed_requests.add(request_id)
-        server.completed += 1
-
-        arrival_time = (result["arrival_wall_time"] - experiment_start_wall) / time_scale
-        dispatch_time = (result["dispatch_wall_time"] - experiment_start_wall) / time_scale
-        completion_time = (result["completion_wall_time"] - experiment_start_wall) / time_scale
-        response_time = completion_time - arrival_time
-
-        responses.append(
-            {
-                "scenario": scenario_name,
-                "strategy": strategy_name,
-                "request_id": request_id,
-                "server_id": worker_id,
-                "arrival_time": arrival_time,
-                "dispatch_time": dispatch_time,
-                "completion_time": completion_time,
-                "x": request.x,
-                "service_time": request.service_time,
-                "response_time": response_time,
-                "is_backup": result["is_backup"],
-            }
-        )
 
 
 def _send_request_to_worker(
@@ -225,9 +281,17 @@ def _dispatch_backup_if_needed(
     dispatch_wall_time: float,
     time_scale: float,
     base_work: float,
+    request_metadata: dict[int, dict[str, Any]],
 ) -> None:
     if strategy_name != "hedged" or hedge_threshold <= 0:
         return
+
+    request_metadata[request.request_id] = {
+        "primary_server": primary_server_id,
+        "backup_server": None,
+        "hedge_triggered": False,
+        "hedge_delay": hedge_threshold,
+    }
 
     deadline_wall_time = current_wall_time + hedge_threshold * time_scale
     heapq.heappush(hedge_events, (deadline_wall_time, request.request_id, primary_server_id, request))
@@ -241,9 +305,12 @@ def _fire_due_hedges(
     rng: random.Random,
     time_scale: float,
     base_work: float,
+    experiment_start_wall: float,
+    request_metadata: dict[int, dict[str, Any]],
 ) -> None:
-    now = time.perf_counter()
-    while hedge_events and hedge_events[0][0] <= now:
+    now_wall = time.perf_counter()
+    logical_now = (now_wall - experiment_start_wall) / time_scale
+    while hedge_events and hedge_events[0][0] <= now_wall:
         _, request_id, primary_server_id, request = heapq.heappop(hedge_events)
         if request_id in completed_requests:
             continue
@@ -252,16 +319,18 @@ def _fire_due_hedges(
         if not candidates:
             continue
 
-        backup_server = min(candidates, key=lambda server: (server.pending_count(), server.server_id))
-        backup_request = Request(
-            request_id=request.request_id,
-            arrival_time=request.arrival_time,
-            x=request.x,
-            work_units=sample_work_units(request.x, request.alpha, base_work, rng),
-            alpha=request.alpha,
+        backup_server = min(
+            candidates,
+            key=lambda s: (s.pending_count(), s.current_job_age(logical_now), s.server_id),
         )
+
+        meta = request_metadata.get(request_id)
+        if meta:
+            meta["hedge_triggered"] = True
+            meta["backup_server"] = backup_server.server_id
+
         _send_request_to_worker(
-            backup_request,
+            request,
             backup_server.server_id,
             worker_queues,
             servers,
@@ -285,6 +354,7 @@ def _dispatcher_main(
     experiment_start_wall: float,
     time_scale: float,
     pin_cores: bool,
+    shared_completed_requests: dict[int, bool],
 ) -> None:
     if pin_cores:
         _set_affinity(3)
@@ -294,6 +364,7 @@ def _dispatcher_main(
     servers = [LiveServerState(server_id=i) for i in range(NUM_WORKERS)]
     completed_requests: set[int] = set()
     hedge_events: list[tuple[float, int, int, Request]] = []
+    request_metadata: dict[int, dict[str, Any]] = {}
     load_done = False
     responses: list[dict[str, Any]] = []
 
@@ -307,6 +378,8 @@ def _dispatcher_main(
             strategy_name,
             experiment_start_wall,
             time_scale,
+            shared_completed_requests,
+            request_metadata,
         )
 
         _fire_due_hedges(
@@ -317,6 +390,8 @@ def _dispatcher_main(
             rng,
             time_scale,
             base_work,
+            experiment_start_wall,
+            request_metadata,
         )
 
         if load_done and not hedge_events and all(server.pending == 0 for server in servers):
@@ -360,6 +435,7 @@ def _dispatcher_main(
             dispatch_wall_time,
             time_scale,
             base_work,
+            request_metadata,
         )
 
     _drain_worker_results(
@@ -371,6 +447,8 @@ def _dispatcher_main(
         strategy_name,
         experiment_start_wall,
         time_scale,
+        shared_completed_requests,
+        request_metadata,
     )
 
     response_df = pd.DataFrame(responses)
@@ -404,6 +482,8 @@ def run_process_experiments(
 ) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     context = mp.get_context("spawn")
+    manager = context.Manager()
+    shared_completed_requests = manager.dict()
     responses: list[pd.DataFrame] = []
     loads: list[pd.DataFrame] = []
 
@@ -416,6 +496,7 @@ def run_process_experiments(
         )
 
         for strategy_name in strategies:
+            shared_completed_requests.clear()
             request_queue = context.Queue()
             results_queue = context.Queue()
             response_queue = context.Queue()
@@ -427,7 +508,7 @@ def run_process_experiments(
             workers = [
                 context.Process(
                     target=_worker_main,
-                    args=(worker_id, worker_queues[worker_id], results_queue, pin_cores),
+                    args=(worker_id, worker_queues[worker_id], results_queue, pin_cores, shared_completed_requests),
                 )
                 for worker_id in range(NUM_WORKERS)
             ]
@@ -447,6 +528,7 @@ def run_process_experiments(
                     experiment_start_wall,
                     time_scale,
                     pin_cores,
+                    shared_completed_requests,
                 ),
             )
             load_tester = context.Process(

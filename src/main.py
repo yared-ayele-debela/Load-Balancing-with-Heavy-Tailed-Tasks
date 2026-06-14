@@ -38,7 +38,7 @@ def run_experiments(
     seed: int,
     base_work: float,
     output_dir: Path,
-    hedge_threshold: float = 0.0,
+    hedge_threshold: float = 50.0,
     process_time_scale: float = 0.00001,
 ) -> None:
     # Run the full set of experiments for all scenarios and strategies.
@@ -66,7 +66,7 @@ def run_experiments(
     reporting.plot_response_distributions(all_responses, output_dir, SCENARIOS, STRATEGIES)
     reporting.plot_tail_comparison(summary, output_dir, STRATEGIES)
     reporting.plot_load_distribution(all_loads, output_dir, STRATEGIES)
-    reporting.write_report(summary, output_dir, SCENARIOS, STRATEGIES, num_requests, seed, base_work, hedge_threshold)
+    reporting.write_report(all_responses, summary, output_dir, SCENARIOS, STRATEGIES, num_requests, seed, base_work, hedge_threshold)
 
     print(summary.sort_values(["scenario", "mean"]).to_string(index=False))
 
@@ -84,15 +84,18 @@ def parse_args() -> argparse.Namespace:
         help="CPU work multiplier in n = int(base_work * x * Pareto(alpha)) (default: 200)",
     )
     parser.add_argument("--output-dir", type=Path, default=Path("results"))
-    
+    parser.add_argument(
+        "--hedge-threshold",
+        type=float,
+        default=50.0,
+        help="Delay (logical units) before launching a backup copy in 'hedged' strategy",
+    )
     parser.add_argument(
         "--process-time-scale",
         type=float,
         default=0.00001,
         help="Wall-clock scale factor used only in process mode to keep experiments fast",
     )
-    parser.add_argument("--hedge-threshold", type=float, default=0.0,
-                        help="Hedge threshold for hedged requests (0 = disabled)")
     return parser.parse_args()
 
 

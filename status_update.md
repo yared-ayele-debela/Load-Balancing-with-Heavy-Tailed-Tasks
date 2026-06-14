@@ -8,21 +8,22 @@ The size_aware threshold issue (row 9) is the one you should think about careful
 
 | Requirement from PDF                          | Status | Evidence                                                                                             |
 | --------------------------------------------- | ------ | ---------------------------------------------------------------------------------------------------- |
-| 3 identical servers                           | Done   | [src/simulation.py](src/simulation.py)                                                               |
-| Requests assigned immediately on arrival      | Done   | [src/simulation.py](src/simulation.py), [src/process_runner.py](src/process_runner.py)               |
-| Request size parameter `x` used in processing | Done   | [src/simulation.py](src/simulation.py)                                                               |
-| Heavy-tailed service times                    | Done   | [src/simulation.py](src/simulation.py)                                                               |
+| 3 identical servers                           | Done   | [src/workload.py](src/workload.py)                                                               |
+| Requests assigned immediately on arrival      | Done   | [src/workload.py](src/workload.py), [src/process_runner.py](src/process_runner.py)               |
+| Request size parameter `x` used in processing | Done   | [src/workload.py](src/workload.py)                                                               |
+| Heavy-tailed service times                    | Done   | [src/workload.py](src/workload.py)                                                               |
 | Baseline random dispatching                   | Done   | [src/strategies.py](src/strategies.py)                                                               |
 | Load balancing strategy implemented           | Done   | [src/strategies.py](src/strategies.py)                                                               |
 | Compare against baseline                      | Done   | [report.md](report.md)                                                                               |
-| Low-load experiment                           | Done   | [src/load_balancing_sim.py](src/load_balancing_sim.py), [report.md](report.md)                       |
-| High-load experiment                          | Done   | [src/load_balancing_sim.py](src/load_balancing_sim.py), [report.md](report.md)                       |
-| Different heavy-tail parameters               | Done   | [src/load_balancing_sim.py](src/load_balancing_sim.py)                                               |
-| Average response time measured                | Done   | [src/reporting.py](src/reporting.py)                                                                 |
+| Low-load experiment                           | Done   | [src/main.py](src/main.py), [report.md](report.md)                       |
+| High-load experiment                          | Done   | [src/main.py](src/main.py), [report.md](report.md)                       |
+| Different heavy-tail parameters               | Done   | [src/main.py](src/main.py)                                               |
+| Source code delivered                         | Done   | [src/main.py](src/main.py)                                               |
+
 | Response time distribution analyzed           | Done   | [src/reporting.py](src/reporting.py), [report.md](report.md)                                         |
 | Load distribution across servers analyzed     | Done   | [src/reporting.py](src/reporting.py), [results/load_distribution.png](results/load_distribution.png) |
 | Plots included in report                      | Done   | [report.md](report.md)                                                                               |
-| Source code delivered                         | Done   | [src/load_balancing_sim.py](src/load_balancing_sim.py)                                               |
+| Source code delivered                         | Done   | [src/main.py](src/main.py)                                               |
 | Written report delivered                      | Done   | [report.md](report.md)                                                                               |
 
 ## Implemented Strategies
@@ -30,13 +31,16 @@ The size_aware threshold issue (row 9) is the one you should think about careful
 | Strategy      | Status | Notes                             |
 | ------------- | ------ | --------------------------------- |
 | `random`      | Done   | Baseline uniform assignment       |
-| `round_robin` | Done   | Cyclic dispatch                   |
 | `jsq`         | Done   | Join shortest queue               |
 | `age_aware`   | Done   | Uses queue length and job age     |
 | `power_of_2`  | Done   | Power-of-two choices              |
-| `join_idle`   | Done   | Prefers idle servers              |
-| `size_aware`  | Done   | Routes by request size threshold  |
-| `hedged`      | Done   | Implemented as optional extension |
+
+## Removed Strategies (to minimize implementation)
+
+- `round_robin`
+- `join_idle`
+- `size_aware`
+- `hedged`
 
 ## Optional / Extra Features
 

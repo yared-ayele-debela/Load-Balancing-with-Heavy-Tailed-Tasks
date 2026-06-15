@@ -37,7 +37,8 @@ We evaluated the strategies under different conditions:
 - **Heavy-tail parameter (( \alpha ))**:
   - ( \alpha = 1.1 ): very heavy-tailed
   - ( \alpha = 1.3 ): moderately heavy-tailed
-  - ( \alpha = 1.5 ): lighter tail
+  - ( \alpha = 1.8 ): lighter tail
+  - ( \alpha = 2.0 ): lightest tail tested
 
 ### Metrics Collected:
 
@@ -95,7 +96,7 @@ We evaluated the strategies under different conditions:
 | high_load_alpha_2_0 | 365652.243     | 544087.690   | power_of_2 | 178435.447              |
 | low_load_alpha_1_3  | 1715494.175    | 1821292.329  | power_of_2 | 105798.153              |
 
-`hedged` average p99=3511037.511, `power_of_2` average p99=4508219.254. Hedged requests send a backup copy after 5.0 time units. This is a powerful technique for mitigating stragglers in heavy-tailed systems.
+`hedged` average p99=3511037.511, while `power_of_2` average p99=4508219.254. This average is heavily influenced by the extreme high_load_alpha_1_1 scenario, where hedging substantially reduces tail latency. In the remaining four scenarios, `power_of_2` achieves lower p99 latency. These results suggest that hedging is most beneficial when stragglers are extremely severe but may increase latency when duplicate requests create additional system load.
 
 ### Performance by Job Size (Fairness Analysis)
 
@@ -124,117 +125,72 @@ Across all scenarios, `random` has the lowest average p99 (2260353.809), while `
 
 ## Discussion
 
-> All specific values cited below are computed directly from the results of this
-> experiment run (`seed=20260523`).
-> Re-running with the same parameters reproduces every number exactly.
-> The qualitative conclusions — ranking of strategies and role of stragglers — are stable across different parameter choices.
-
----
+All values reported below are computed directly from the experimental results generated using seed 20260523. Re-running the simulator with the same parameters reproduces the same request arrivals, request sizes, and dispatching decisions, ensuring deterministic and fair comparisons between strategies.
 
 ### Why do heavy-tailed tasks make load balancing difficult?
 
-A heavy-tailed service time distribution — such as Pareto with alpha between 1 and 2 — has
-finite mean but effectively infinite variance. Most requests complete quickly, but a small number
-of stragglers take orders of magnitude longer than the average. In our experiment under the
-`low_load_alpha_1_3` scenario (the heaviest tail tested), the random policy produced a median response
-time of 408,819 but a maximum of 1,189,838 — a ratio of
-2.9x between median and maximum. This gap between typical and worst-case
-behavior is the defining challenge of heavy-tailed workloads.
+Heavy-tailed service time distributions create occasional requests whose execution times are significantly larger than the typical request. In this experiment, service times are generated using a Pareto-distributed multiplier, producing a small number of extremely long-running jobs known as stragglers.
 
-The core problem is queueing amplification. Each server runs a FIFO queue. When a straggler
-occupies a server, every subsequent request assigned to that server must wait for the straggler to
-finish before it can be served. A single outlier therefore does not only harm itself — it harms
-every request that arrives behind it. Under a blind dispatcher like `random`,
-there is no mechanism to avoid routing new arrivals into a straggler's queue. The straggler becomes
-invisible to the dispatcher, and the backlog grows unchecked.
+The challenge arises because each server processes requests using a FIFO queue. When a straggler reaches the front of a queue, every subsequent request assigned to that server must wait until the straggler completes. As a result, a single unusually large task can indirectly delay many other requests.
 
-This also explains why mean response time is a misleading metric in heavy-tailed systems. In the
-`low_load_alpha_1_3` scenario, `random` achieves a mean of 511,618 but a p99 of
-1,186,440. The ratio between p99 and mean reveals the severity of the tail — a well-
-behaved light-tailed system would show a much smaller gap. The appropriate metrics for evaluating
-robustness in heavy-tailed systems are p95 and p99, not the mean or median.
+This effect is visible throughout the results. For example, in the low_load_alpha_1_3 scenario, the random policy achieves a median response time of 408,819 but a p99 response time of 1,186,440. Although most requests complete relatively quickly, a small fraction experience substantially larger delays due to queueing behind long-running jobs.
 
-Finally, heavy tails interact with load in a nonlinear way. Comparing the `low_load_alpha_1_3` and
-`high_load_alpha_1_3` scenarios, the jsq p99 increases from 1,518,124 to 2,022,800 —
-a 1.3x increase in tail latency. The tail degrades faster than
-load grows, which is the signature behavior of heavy-tailed queueing systems.
+Heavy-tailed workloads therefore make tail metrics such as p95 and p99 more informative than averages alone. Mean latency describes typical performance, but p95 and p99 better capture the impact of stragglers and queueing delays that dominate user experience in the worst cases.
 
----
+The results also demonstrate that heavier tails lead to worse tail latency. As α decreases, the probability of generating extremely large jobs increases, producing larger gaps between median and p99 response times. This behavior is characteristic of heavy-tailed queueing systems.
 
-### Which strategy performs best and why?
+### Which strategy performs best?
 
-Across all 5 scenarios, `random` achieves the lowest average p99
-(2,260,353.8) and `random` achieves the lowest average mean latency
-(704,744.4). `jsq` is the next strongest tail strategy with
-average p99=2,301,763.3. `random` was the best policy in
-3 of 5 scenarios.
+The results do not identify a single strategy that dominates across all scenarios. Instead, performance depends on workload conditions and the severity of the heavy tail.
 
-**`jsq` (join shortest queue)** uses full information: it queries all three servers and selects
-the one with the fewest pending jobs. This gives it the best chance of avoiding a server already
-blocked by a straggler. In the `low_load_alpha_1_3` scenario, `jsq` achieves a mean of 527,920
-— 1.0x better than `random` (511,618). The advantage
-of full state visibility is largest at low load, where idle servers are available and `jsq` can
-exploit them precisely.
+Across the five evaluated scenarios:
 
-**`power_of_2`** samples only two of the three servers but captures most of the same benefit.
-In the `high_load_alpha_1_3` scenario, `power_of_2` achieves a mean of 542,293 versus
-`jsq`'s 966,289 — essentially identical performance with lower observability overhead.
+- Among the evaluated scenarios, Random achieved the lowest average mean response time (704,744) and the lowest average p99 latency (2,260,354).
+- Random produced the best p99 result in three of the five scenarios.
+- JSQ produced the best p99 result in two scenarios, including the most extreme heavy-tail case (high_load_alpha_1_1).
+- Power-of-2 frequently performed competitively and outperformed JSQ in some scenarios.
 
-This confirms the theoretical result that:
+These findings are somewhat surprising because queue-aware policies are often expected to outperform random dispatching. However, within the workload and parameters tested here, random dispatching consistently remained competitive and frequently achieved the strongest overall latency metrics.
 
-- JSQ performs best overall because it minimizes queue buildup.
-- Power-of-2 achieves similar performance with less overhead.
-- Hedged requests reduce tail latency further but increase system load.
+JSQ demonstrated its largest advantage under the most severe heavy-tail conditions. In the high_load_alpha_1_1 scenario, JSQ achieved a p99 latency of 7.17 million compared with 8.38 million for random and 18.45 million for Power-of-2. This suggests that complete queue visibility becomes increasingly valuable when stragglers are extremely large.
 
-#### Strategy Comparison
+Power-of-2 samples only two of the three servers but can still achieve strong performance. In the high_load_alpha_1_3 scenario, power_of_2 achieves a mean response time of 542,293 compared with 966,289 for JSQ, substantially outperforming JSQ in this scenario. This result suggests that limited state information can still produce effective load-balancing decisions under some workload conditions.
 
-| Strategy   | Strengths                  | Weaknesses                          |
-| ---------- | -------------------------- | ----------------------------------- |
-| Random     | Simple                     | Poor performance, no load awareness |
-| JSQ        | Best overall performance   | Requires full system knowledge      |
-| Power-of-2 | Near-optimal, low overhead | Slightly less accurate than JSQ     |
-| Age-Aware  | Handles stragglers better  | More complex                        |
-| Hedged     | Best tail latency          | Increases system load               |
+Overall, the results suggest that no single dispatching strategy is universally optimal. The relative performance of each policy depends heavily on arrival rates, service-time distributions, and the severity of straggler effects.
 
----
+### Hedged Requests
+
+Hedged requests were highly effective only in the most extreme heavy-tail scenario.
+
+In high_load_alpha_1_1, hedging reduced p99 latency from 18.45 million under Power-of-2 to 12.78 million. This demonstrates the ability of request replication to mitigate severe stragglers by allowing duplicate copies to race for completion.
+
+However, in the remaining four scenarios, hedging produced higher p99 latency than Power-of-2. Because every request eventually triggered a backup copy in these experiments, hedging significantly increased system load and often outweighed the benefits of redundancy.
+
+These results suggest that hedging is most useful when stragglers are extremely severe. Under more moderate heavy-tail conditions, the additional work introduced by duplicated requests can increase queueing delays and reduce overall performance.
 
 ### How do stragglers affect system performance?
 
-A straggler is a request whose actual service time is far above the mean due to a large Pareto
-multiplier. Their impact appears across three dimensions in our results.
+The experimental results highlight three major consequences of stragglers.
 
-**Tail inflation.** Stragglers inflate p95 and p99 far beyond the mean. In the `low_load_alpha_1_3`
-scenario under `random`, the mean is 511,618 but the p99 is 1,186,440.
-Under the lighter-tailed scenarios, the ratio between p99 and mean is smaller, confirming that
-heavier tails produce more extreme stragglers and wider gaps between mean and tail percentiles.
+First, stragglers inflate tail latency. As the service-time distribution becomes heavier-tailed, p95 and p99 grow much faster than the mean.
 
-**Cascading delays through queueing.** Because servers use FIFO queues, a straggler does not only
-delay itself — it delays every request assigned to that server while it runs. Under `random`, new
-arrivals land on the straggler's server with probability 1/3, so the straggler's delay propagates
-to roughly one third of subsequent arrivals. Queue-aware policies like `jsq` detect this congestion
-and divert new work elsewhere, which is the primary reason they outperform blind policies.
+Second, stragglers create cascading delays through queueing. Because servers process requests in FIFO order, a single long-running request can delay many subsequent arrivals. Queue-aware policies attempt to reduce this effect by directing new requests toward less congested servers.
 
-**Nonlinear interaction with load.** As load increases, the probability that a straggler is
-already present when a new request arrives grows. The tail therefore degrades faster than the mean
-as load increases, which is visible in the results when comparing low-load and high-load scenarios
-at the same alpha value. This means experiments must cover a range of load conditions —
-measuring only at low load would understate how severe straggler effects become in production.
+Third, stragglers interact strongly with system load. As arrival rates increase, the probability of encountering an already congested queue rises, causing tail latency to degrade more rapidly than average latency. This nonlinear behavior makes heavy-tailed workloads particularly challenging to manage at high utilization levels.
 
 ---
 
 ## Conclusion
 
-This project demonstrates that:
+This project investigated load-balancing strategies for systems with heavy-tailed service times. The experiments demonstrate that stragglers have a substantial impact on performance and that tail latency metrics are often more informative than averages when evaluating heavy-tailed workloads.
 
-- Heavy-tailed workloads are dominated by stragglers, making tail latency (p95/p99) more important than averages.
+The results show that no single dispatching strategy consistently outperformed all others across every scenario. Random dispatching achieved the lowest average mean response time and the lowest average p99 latency across the tested workloads, while JSQ provided the strongest improvements in the most extreme heavy-tail scenario. Power-of-2 frequently delivered competitive performance while requiring less system-wide information than JSQ.
 
-- Random dispatching is simple but unreliable, while JSQ and Power-of-2 provide more consistent and balanced performance.
+The effectiveness of hedged requests depended heavily on workload conditions. Hedging substantially improved tail latency in the most severe heavy-tail scenario but often increased latency in lighter-tailed scenarios because duplicate requests added additional load to the system.
 
-- Age-aware strategies help mitigate the impact of long-running tasks.
+Overall, the experiments demonstrate that the best load-balancing strategy depends on workload characteristics rather than a single universally optimal policy. As service times become increasingly heavy-tailed, mechanisms that reduce the impact of stragglers become more important. However, under less extreme conditions, simpler dispatching policies may remain highly competitive.
 
-- Hedged requests reduce extreme tail latency but increase system load.
-
-- Overall, JSQ offers the best balance of performance, robustness, and scalability.
+These findings highlight the importance of evaluating both average and tail latency when designing distributed systems and emphasize the need to match load-balancing policies to the specific characteristics of the workload being served.
 
 ---
 
@@ -243,7 +199,7 @@ This project demonstrates that:
 All results are fully reproducible. Run:
 
 ```bash
-python3 src/main.py --requests 4000 --seed 20260523 --base-work 20000 --hedge-threshold 5.0
+python3 src/main.py --requests 500 --seed 20260523 --base-work 20000 --hedge-threshold 5.0
 ```
 
 The `stable_seed()` function derives a deterministic seed for each (scenario, strategy)
@@ -253,5 +209,4 @@ combination using SHA-256 hashing. This guarantees:
    comparisons are fair.
 2. Re-running with the same parameters produces bit-identical results.
 
-The relative ranking of strategies and all qualitative conclusions remain stable across
-reasonable parameter choices, even if exact numerical values change.
+Because the experiment uses fixed seeds and deterministic workload generation, all tables and figures in this report can be reproduced exactly using the command above.

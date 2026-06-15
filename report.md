@@ -1,5 +1,19 @@
 # Load Balancing with Heavy-Tailed Tasks
 
+## Students
+
+### Prince Donkor- 913753
+
+### Yared Debela - 913882
+
+## Date
+
+### June 14, 2026
+
+## Course
+
+### Software Performance and Scalability
+
 ## Approach
 
 The simulator models 3 independent FIFO servers and Poisson request arrivals. Each request has

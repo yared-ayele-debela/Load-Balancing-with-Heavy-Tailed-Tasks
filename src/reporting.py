@@ -488,7 +488,8 @@ combination using SHA-256 hashing. This guarantees:
    comparisons are fair.
 2. Re-running with the same parameters produces bit-identical results.
 
-The relative ranking of strategies and all qualitative conclusions remain stable across
-reasonable parameter choices, even if exact numerical values change.
+Because the experiment uses fixed seeds and deterministic workload 
+generation, all tables and figures in this report can be reproduced
+exactly using the command above.
 """
     (output_dir.parent / "report.md").write_text(report)

@@ -1,20 +1,20 @@
-# Load Balancing with Heavy-Tailed Tasks
-
-## Students
-
 ### Prince Donkor- 913753
 
 ### Yared Debela - 913882
 
-## Date
+### Date: June 14, 2026
 
-### June 14, 2026
+### Course: Software Performance and Scalability
 
-## Course
+### Professor: Prof. Andrea Marin
 
-### Software Performance and Scalability
+### Institution: University Ca’ Foscari of Venice
 
-## Approach
+---
+
+# Load Balancing with Heavy-Tailed Tasks
+
+### Approach
 
 The simulator models 3 independent FIFO servers and Poisson request arrivals. Each request has
 a known size `x`; CPU work is `n = int(base_work * x * Pareto(alpha))` sin/cos loop iterations

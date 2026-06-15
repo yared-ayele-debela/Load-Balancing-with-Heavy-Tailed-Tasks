@@ -1,18 +1,20 @@
-### Prince Donkor- 913753
+# Load Balancing with Heavy-Tailed Tasks
+### Performance Analysis and Strategy Evaluation
 
-### Yared Debela - 913882
+**Course:** Software Performance and Scalability
 
-### Date: June 14, 2026
+**Professor:** Prof. Andrea Marin
 
-### Course: Software Performance and Scalability
+**Institution:** University Ca’ Foscari of Venice
 
-### Professor: Prof. Andrea Marin
+**Date:** June 15, 2026
 
-### Institution: University Ca’ Foscari of Venice
+
+**Authors:**
+- **Prince Donkor** (ID: 913753)
+- **Yared Debela** (ID: 913882)
 
 ---
-
-# Load Balancing with Heavy-Tailed Tasks
 
 ### Approach
 
